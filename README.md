@@ -1,40 +1,61 @@
 # LSB 信息隐藏课程实验
 
-三人协作的 LSB 基础应用，已实现 BMP 读写、信息嵌入提取、Tkinter 界面和集成测试。
+使用 Python 3.11+，仅需标准库。支持未压缩的 8 位标准灰度 BMP 和 24 位真彩 BMP，宽高不超过 512，宽度为 4 的倍数。
 
-## 技术约定
+## 基础实验
 
-- Python 3.11+，运行阶段仅使用标准库；图形界面使用 Tkinter。
-- 自行解析 BMP 二进制，不使用 Pillow、OpenCV 等图片处理库。
-- 支持未压缩的 8 位、256 级灰度 BMP 和 24 位真彩 BMP；尺寸不超过 512×512，宽度为 4 的倍数。
-- 先阅读 [开发契约](docs/architecture.md) 和 [分工与联调](docs/development.md)。
-- 开发前逐项确认 [三人联调细则](docs/integration.md)，其中明确状态转换、UI 事件及交叉验收样例。
-- 数据库不是基础运行依赖；[数据设计](docs/data-design.md) 说明文件数据及可选实验记录库。
+在仓库根目录运行：
 
-## 开发环境
+    python -m lsb_lab.ui
 
-在项目根目录执行：
+点击“添加图片”并选择 [真彩样图](samples/color.bmp) 或 [灰度样图](samples/gray.bmp)，输入文本，点击“嵌入文本”并另存 BMP。再用“打开载体”提取文本，核对原文。容量以 UTF-8 字节计。图形界面需要 Tkinter 和桌面环境。
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
+## 随机噪声
 
-无需安装第三方依赖。IDE 选择 `.venv` 中的 Python 解释器。
+嵌入后点击“保存载体”保留对照图。设置噪声百分比、幅度和种子，点击“加噪并提取”。右侧显示加噪载体，下方显示通道变化、PSNR、全图 LSB 错误率和提取结果。每次都从未加噪载体开始。“保存加噪图片”可单独保存实验结果，“恢复未加噪载体”可回到对照图。
 
-## 文件归属
+批量复现实验仍可运行：
 
-| 成员 | 主要文件 | 任务 |
-| --- | --- | --- |
-| 一 | `lsb_lab/bmp.py`、`tests/test_bmp.py`（待创建） | BMP 读取、识别、校验、保存与显示数据转换 |
-| 二 | `lsb_lab/stego.py`、`tests/test_stego.py`（待创建） | LSB 嵌入提取、帧头及容量控制 |
-| 三 | `lsb_lab/controller.py`、`lsb_lab/ui.py`、集成测试 | 状态管理、界面与联调 |
-| 共同维护 | `models.py`、`contracts.py`、`errors.py`、`docs/` | 接口、数据格式及实验记录 |
+    python -m lsb_lab.analysis
 
-运行界面：`python -m lsb_lab.ui`。打开原图、输入文本、嵌入并另存载体后，可从磁盘文件提取，不需要原图。
+运行后将样图、统计数据和汇总写入 output/noise/。参数和结果见 [噪声实验记录](docs/noise-experiment.md)。
 
-默认窗口客户区为 960×540，居中打开，适配 1080p 屏幕四分之一面积；支持手动调整窗口大小。
+## 带密钥随机间隔 LSB
 
-后续扩展开发参见 [两人并行分工](docs/extensions-assignment.md)、[成员一提示词](docs/prompt-member1.md) 和 [成员二提示词](docs/prompt-member2.md)。
+在界面勾选“带密钥模式”，填写密钥后嵌入并另存。重新打开载体提取时，选用相同模式并输入相同密钥。加噪后也按界面当前选择的模式和密钥尝试提取。
 
-测试仅使用标准库，Tk 控件测试需要图形桌面。当前不包含噪声、JPEG、剪裁和带密钥扩展。验证范围及集成修复见 [验证记录](docs/validation.md)。
+也可以在仓库根目录执行以下 PowerShell 示例：
+
+    @'
+    from pathlib import Path
+    from lsb_lab import bmp, keyed_stego
+
+    source = bmp.load_bmp("samples/color.bmp")
+    path = Path("output/keyed-demo.bmp")
+    path.parent.mkdir(exist_ok=True)
+    key = "course-demo-key"
+    message = "Keyed LSB demo"
+    print(keyed_stego.capacity_for_keyed(source).max_payload_bytes)
+    bmp.save_bmp(keyed_stego.embed_text(source, message, key=key), path)
+    result = keyed_stego.extract_text(bmp.load_bmp(path), key=key)
+    assert result.text == message
+    print(result.text)
+    '@ | python -
+
+协议及验证见 [带密钥实验文档](docs/keyed-stego.md)。
+
+## JPEG 与剪裁
+
+先确认顺序模式生成的载体能正确提取。JPEG 实验用 Windows「画图」将载体另存为 JPEG，重新打开 JPEG 并另存为 24 位 BMP，再尝试提取。剪裁实验可用同一未压缩载体分别制作左右剪裁样本，保持宽度为 4 的倍数，再比较提取结果。[详细步骤](docs/report-guide.md)
+
+## 测试与文档
+
+    python -m unittest discover -s tests -v
+
+全量测试包含 Tkinter 控件测试，需要图形桌面。
+
+- [架构和协议](docs/architecture.md)
+- [联调细则](docs/integration.md)
+- [基础验证记录](docs/validation.md)
+- [样图说明](samples/README.md)
+- [实验报告](docs/LSB信息隐藏实验报告.docx)

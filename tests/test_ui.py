@@ -9,6 +9,37 @@ from bmp_factory import make_gray_bmp, make_color_bmp
 
 
 class UiTests(unittest.TestCase):
+    def test_keyed_and_noise_workflow(self):
+        source, output = self.path/'source.bmp', self.path/'noisy.bmp'
+        source.write_bytes(make_color_bmp(64, 64))
+        with patch('lsb_lab.ui.filedialog.askopenfilename', return_value=str(source)):
+            self.app.open_source()
+        self.app.keyed.set(True)
+        self.app.refresh()
+        self.assertTrue(self.app.embed_button.instate(['disabled']))
+        self.app.key.set('test-key')
+        self.edit('密钥实验')
+        self.app.embed_button.invoke()
+        self.app.noise_values[0].set('0')
+        self.app.noise_button.invoke()
+        self.assertIn('原文一致', self.app.status['text'])
+        with patch('lsb_lab.ui.filedialog.asksaveasfilename', return_value=str(output)):
+            self.app.noisy_save.invoke()
+        self.assertTrue(output.exists())
+        with patch('lsb_lab.ui.messagebox.askokcancel', return_value=True), \
+             patch('lsb_lab.ui.filedialog.askopenfilename', return_value=str(output)):
+            self.app.extract()
+        self.assertEqual(self.app.output.get('1.0', 'end-1c'), '密钥实验')
+        self.app.embed_button.invoke()
+        self.app.noise_values[0].set('100')
+        self.app.noise_button.invoke()
+        self.assertIn('提取失败', self.app.status['text'])
+        self.assertEqual(self.app.result_frame['text'], '加噪载体')
+        self.assertTrue(self.app.controller.state.dirty)
+        self.app.restore_button.invoke()
+        self.assertEqual(self.app.result_frame['text'], '嵌入结果')
+        self.assertFalse(self.app.save_button.instate(['disabled']))
+
     def setUp(self):
         self.root = tk.Tk()
         self.root.withdraw()

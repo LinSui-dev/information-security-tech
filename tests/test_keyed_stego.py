@@ -22,7 +22,7 @@ REPO = Path(__file__).resolve().parents[1]
 KEY = "correct horse 密钥🔑"
 SALT = bytes(range(16))
 SALT2 = bytes([0xFF] * 16)
-SAMPLE = REPO / "samples" / "lsb-demo-256x256.bmp"
+SAMPLE = REPO / "samples" / "color.bmp"
 
 # ---- 独立参考实现生成的已知向量（docs/keyed-stego.md 附录 A）----
 VECTOR_KEY_1 = "vector-key-1"

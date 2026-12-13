@@ -44,7 +44,7 @@ class ContractsTests(unittest.TestCase):
                          98291)
 
     def test_optional_schema_foreign_key(self):
-        schema = Path(__file__).resolve().parents[1] / 'docs' / 'schema.sql'
+        schema = Path(__file__).resolve().parents[1] / 'docs' / 'archive' / 'schema.sql'
         with sqlite3.connect(':memory:') as db:
             db.executescript(schema.read_text(encoding='utf-8'))
             with self.assertRaises(sqlite3.IntegrityError):

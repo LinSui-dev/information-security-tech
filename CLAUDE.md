@@ -1,4 +1,4 @@
-# CLAUDE.md
+﻿# CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 BMP、LSB、控制器和 Tkinter UI 已实现。集成修复与验证范围见 docs/validation.md；基础运行和测试仅需标准库，GUI 测试需要桌面。
 
-所有设计约束在 `docs/`：`architecture.md`（契约主文档）、`integration.md`（联调细则与验收向量，**冲突时优先级与 architecture 相同**）、`development.md`（分工）、`data-design.md`。修改共享接口前先阅读；出现冲突时停止修改，由三人共同确认。models/errors/contracts/docs 的修改须三人确认。
+所有设计约束在 `docs/`：`architecture.md`（契约主文档）、`integration.md`（联调细则与验收向量，**冲突时优先级与 architecture 相同**）。修改共享接口前先阅读；出现冲突时停止修改，由三人共同确认。models/errors/contracts/docs 的修改须三人确认。
 
 ## 命令
 
@@ -39,7 +39,7 @@ python -m lsb_lab.ui
 `ui → controller → bmp / stego → models / contracts / errors`
 
 - `stego` 可调用 `bmp.iter_carrier_offsets`；`bmp` 不得反向依赖算法或界面。
-- 核心算法不创建窗口、不弹对话框、不写文件；数据库不参与运行链路（`docs/schema.sql` 仅是后续可选扩展）。
+- 核心算法不创建窗口、不弹对话框、不写文件；数据库不参与运行链路（`docs/archive/schema.sql` 仅是后续可选扩展）。
 - UI 只调用 controller 方法；可读 `controller.state` 用于显示，禁止直接写字段，禁止直接导入 bmp/stego。
 
 ### 文件归属（三人分工）
@@ -73,4 +73,4 @@ python -m lsb_lab.ui
 
 ## 阶段范围
 
-基础阶段不含噪声、JPEG、剪裁、带密钥扩展（后续课程必做）；无数据库依赖，不开发 SQLite 接口。UTF-8 编码原样处理（不 strip、不归一化、不加换行）；孤立代理码由 UI 提示编码错误，不视为 BMP 错误。
+噪声和带密钥扩展已实现，运行入口见 README。JPEG 和剪裁按实验步骤操作；无数据库依赖，不开发 SQLite 接口。UTF-8 编码原样处理（不 strip、不归一化、不加换行）；孤立代理码由 UI 提示编码错误，不视为 BMP 错误。

@@ -180,7 +180,7 @@ python -m unittest discover -s tests -v                          # Ran 123 tests
 | 独立已知向量 | HMAC 原语对照 RFC 4231；位置对照附录 A 的 V1/V2；完整帧对照 V3；全 0 像素图上的 bootstrap 原始位对照 V4 |
 | 往返 | 灰度/真彩 × 正/负高度 × 空串、中文、emoji、换行、制表符、尾空格、100 字节 |
 | 确定性与盐 | 同图/key/salt 载体逐字节相同；新盐改变载体；默认盐每次不同且可提取；`bytearray`/`memoryview` 盐等价 |
-| 真实磁盘与独立进程 | 保存到磁盘后由子进程读取提取（含 gap 与尾部字节）；子进程错误密钥失败；共享样例 `samples/lsb-demo-256x256.bmp` |
+| 真实磁盘与独立进程 | 保存到磁盘后由子进程读取提取（含 gap 与尾部字节）；子进程错误密钥失败；当前共享样例为 `samples/color.bmp` |
 | 密钥 | 7 种错误密钥（含空消息）全部 `InvalidPayloadError` |
 | 容量 | 8 组手算值；恰好上限可写、多 1 字节拒绝；62 组不同 key/salt 在上限均可嵌入；小图拒绝 |
 | 参数 | 空/非字符串 key、15/17 字节盐、非字节盐、非字符串文本、孤立代理码 → `ValueError` |

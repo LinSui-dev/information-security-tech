@@ -1,9 +1,11 @@
 ﻿"""Tkinter 基础功能界面；导入本模块不创建窗口。"""
 import tkinter as tk
 import sys
+from pathlib import Path
 from tkinter import ttk, filedialog, messagebox
 from .controller import LabController
 from .contracts import capacity_for
+from .keyed_stego import capacity_for_keyed
 from .errors import LabError
 
 
@@ -13,21 +15,37 @@ class LabApp(ttk.Frame):
         self.controller = controller or LabController()
         self._refreshing = False
         self._images = {}
+        self._displayed = {}
         self.pack(fill="both", expand=True)
         self.columnconfigure(0, weight=1)
         self.rowconfigure(2, weight=1)
-        master.title("LSB 信息隐藏 · 基础实验")
+        master.title("LSB 信息隐藏实验")
         master.protocol("WM_DELETE_WINDOW", self.close)
         toolbar = ttk.Frame(self)
         toolbar.grid(row=0, column=0, sticky="ew", pady=(0, 8))
-        ttk.Button(toolbar, text="① 打开原图", command=self.open_source).pack(side="left", padx=4)
-        self.embed_button = ttk.Button(toolbar, text="② 嵌入信息", command=self.embed)
+        toolbar.columnconfigure((0, 1), weight=1, uniform="actions")
+        left = ttk.Frame(toolbar)
+        left.grid(row=0, column=0, sticky="ew")
+        right = ttk.Frame(toolbar)
+        right.grid(row=0, column=1, sticky="ew", padx=(5, 0))
+        ttk.Button(left, text="添加图片", command=self.open_source).pack(side="left")
+        self.embed_button = ttk.Button(left, text="嵌入文本", command=self.embed)
         self.embed_button.pack(side="left", padx=4)
-        self.save_button = ttk.Button(toolbar, text="③ 另存 BMP", command=self.save)
+        self.save_button = ttk.Button(left, text="保存载体", command=self.save)
         self.save_button.pack(side="left", padx=4)
-        ttk.Separator(toolbar, orient="vertical").pack(side="left", fill="y", padx=12)
-        ttk.Button(toolbar, text="从 BMP 文件提取", command=self.extract).pack(side="left", padx=4)
-        self.capacity_label = ttk.Label(self)
+        ttk.Button(right, text="打开载体", command=self.extract).pack(side="left")
+        settings = ttk.Frame(self)
+        settings.grid(row=1, column=0, sticky="e", pady=(0, 6))
+        self.keyed = tk.BooleanVar(self, False)
+        self.key = tk.StringVar(self)
+        ttk.Checkbutton(settings, text="带密钥模式", variable=self.keyed,
+                        command=self.refresh).pack(side="left", padx=4)
+        self.key_entry = ttk.Entry(settings, textvariable=self.key, show="*", width=16)
+        self.key_entry.pack(side="left")
+        self.key.trace_add("write", lambda *_: self.refresh())
+        self.mode_hint = ttk.Label(right, foreground="#155982")
+        self.mode_hint.pack(side="left", padx=10)
+        self.capacity_label = ttk.Label(self, foreground="#155982")
         self.capacity_label.grid(row=1, column=0, sticky="w", pady=(0, 8))
         pictures = ttk.Frame(self)
         pictures.grid(row=2, column=0, sticky="nsew")
@@ -56,8 +74,24 @@ class LabApp(ttk.Frame):
             scrollbar.pack(side="right", fill="y")
             widget.pack(side="left", fill="x", expand=True)
         self.input.bind("<<Modified>>", self._input_changed)
-        self.status = ttk.Label(self, text="请选择 BMP 原图，或直接从载体文件提取。")
-        self.status.grid(row=4, column=0, sticky="w", pady=(8, 0))
+        self.status = ttk.Label(self, foreground="#145278", anchor="w",
+                                text="添加图片后可嵌入文本，打开载体即可提取。")
+        noise_bar = ttk.Frame(self)
+        noise_bar.grid(row=4, column=0, sticky="ew", pady=(8, 0))
+        self.noise_values = []
+        for label, default in (("噪声 %", "5"), ("幅度", "1"), ("种子", "0")):
+            ttk.Label(noise_bar, text=label).pack(side="left", padx=(0, 4))
+            value = tk.StringVar(self, default)
+            self.noise_values.append(value)
+            ttk.Entry(noise_bar, textvariable=value, width=7).pack(side="left", padx=(0, 10))
+        self.noise_button = ttk.Button(noise_bar, text="加噪并提取", command=self.apply_noise)
+        self.noise_button.pack(side="left")
+        self.restore_button = ttk.Button(noise_bar, text="恢复未加噪载体", command=self.restore)
+        self.restore_button.pack(side="left", padx=6)
+        self.noisy_save = ttk.Button(noise_bar, text="保存加噪图片", padding=(12, 3), command=self.save)
+        self.noisy_save.pack(side="left")
+        self.status.grid(row=5, column=0, sticky="ew", pady=(8, 0))
+        self.status.bind("<Configure>", lambda e: self.status.configure(wraplength=max(100, e.width-8)))
         self.refresh()
 
     def _canvas(self, parent):
@@ -74,21 +108,27 @@ class LabApp(ttk.Frame):
         return canvas
 
     def _center_placeholder(self, canvas):
+        w, h = canvas.winfo_width(), canvas.winfo_height()
+        if canvas.find_withtag("photo"):
+            photo = self._images["source" if canvas is self.source_canvas else "result"]
+            canvas.coords("photo", max(0, (w-photo.width())//2), max(0, (h-photo.height())//2))
+            canvas.configure(scrollregion=(0, 0, max(w, photo.width()), max(h, photo.height())))
         if canvas.find_withtag("placeholder"):
             canvas.coords("placeholder", canvas.winfo_width() / 2, canvas.winfo_height() / 2)
 
     def _confirm_discard(self):
-        return not self.controller.state.dirty or messagebox.askokcancel(
+        clean = self.controller.clean_state
+        return not (self.controller.state.dirty or (clean and clean.dirty)) or messagebox.askokcancel(
             "未保存的载体", "继续将丢弃未保存的嵌入结果。是否继续？", parent=self.winfo_toplevel())
 
     def _run(self, operation, success):
         try:
-            operation()
-        except (LabError, OSError, UnicodeError) as exc:
+            result = operation()
+        except (LabError, OSError, ValueError) as exc:
             messagebox.showerror("操作失败", str(exc), parent=self.winfo_toplevel())
             return False
         self.refresh()
-        self.status.configure(text=success)
+        self.status.configure(text=result if isinstance(result, str) else success)
         return True
 
     def _replace_text(self, widget, text, readonly=False):
@@ -109,6 +149,7 @@ class LabApp(ttk.Frame):
             self.refresh()
             return
         self.controller.set_input_text(text)
+        self.status.configure(text="文本已更新，点击“嵌入文本”生成载体。")
         self.refresh()
 
     def refresh(self):
@@ -119,21 +160,32 @@ class LabApp(ttk.Frame):
                 self._replace_text(self.input, state.input_text)
             self.input.edit_modified(False)
             self._replace_text(self.output, state.extracted_text, readonly=True)
-            for key, canvas, preview in (
-                ("source", self.source_canvas, self.controller.get_source_preview()),
-                ("result", self.result_canvas, self.controller.get_result_preview())):
+            for key, canvas, current, get_preview in (
+                ("source", self.source_canvas, state.source, self.controller.get_source_preview),
+                ("result", self.result_canvas, state.stego or state.extracted_image,
+                 self.controller.get_result_preview)):
+                if key in self._displayed and self._displayed[key] is current:
+                    continue
+                preview = get_preview()
+                self._displayed[key] = current
                 canvas.delete("all")
+                canvas.xview_moveto(0)
+                canvas.yview_moveto(0)
                 if preview is None:
                     self._images.pop(key, None)
                     canvas.configure(scrollregion=(0, 0, 0, 0))
-                    canvas.create_text(0, 0, text="未加载图片", fill="#666666", tags="placeholder")
+                    hint = "打开 BMP 原图" if key == "source" else "嵌入后预览，或打开已有载体"
+                    canvas.create_text(0, 0, text=hint, fill="#52677a", tags="placeholder")
                     self._center_placeholder(canvas)
                 else:
                     photo = tk.PhotoImage(master=self, data=preview.ppm_bytes, format="PPM")
                     self._images[key] = photo
-                    canvas.create_image(0, 0, anchor="nw", image=photo)
-                    canvas.configure(scrollregion=(0, 0, photo.width(), photo.height()))
-            self.result_frame.configure(text="嵌入结果" if state.stego is not None else
+                    canvas.create_image(0, 0, anchor="nw", image=photo, tags="photo")
+                    self._center_placeholder(canvas)
+            noisy = self.controller.clean_state is not None
+            self.source_frame.configure(text=f"原图 · {state.source_path.name[:32]}" if state.source_path else "原图")
+            self.result_frame.configure(text=("加噪载体" if noisy
+                                              else "嵌入结果") if state.stego is not None else
                                         "提取载体" if state.extracted_image is not None else "结果")
             try:
                 used = len(state.input_text.encode("utf-8"))
@@ -144,14 +196,21 @@ class LabApp(ttk.Frame):
                 label = "未加载原图"
             else:
                 image = state.source
-                cap = capacity_for(image)
+                cap = capacity_for_keyed(image) if self.keyed.get() else capacity_for(image)
                 label = f"{image.width} × {image.height} · {image.pixel_format.value} 位 · 已用 {used if used is not None else '编码错误'} / 最大 {cap.max_payload_bytes} 字节"
                 if not cap.can_store_header:
                     label += " · 图片不足以容纳帧头"
                 enabled = used is not None and cap.can_store_header and used <= cap.max_payload_bytes
-            self.capacity_label.configure(text=label)
+            self.capacity_label.configure(text=label, foreground="#a23720" if state.source and not enabled else "#155982")
+            self.mode_hint.configure(text=("带密钥 · 请输入密钥" if not self.key.get() else "带密钥")
+                                     if self.keyed.get() else "顺序 LSB")
+            self.key_entry.configure(state="normal" if self.keyed.get() else "disabled")
+            enabled = enabled and (not self.keyed.get() or bool(self.key.get()))
             self.embed_button.configure(state="normal" if enabled else "disabled")
-            self.save_button.configure(state="normal" if state.stego is not None else "disabled")
+            self.save_button.configure(state="normal" if state.stego is not None and not noisy else "disabled")
+            for button in (self.restore_button, self.noisy_save):
+                button.configure(state="normal" if noisy else "disabled")
+            self.noise_button.configure(state="normal" if state.stego is not None else "disabled")
         finally:
             self._refreshing = False
 
@@ -162,18 +221,42 @@ class LabApp(ttk.Frame):
 
     def embed(self):
         if self._confirm_discard():
-            self._run(lambda: self.controller.embed(self.input.get("1.0", "end-1c")), "嵌入完成，请另存载体")
+            def operation():
+                self.controller.embed(self.input.get("1.0", "end-1c"), key=self._selected_key())
+            self._run(operation, "嵌入完成，请另存载体")
+
+    def _selected_key(self):
+        if not self.keyed.get():
+            return None
+        if not self.key.get():
+            raise ValueError("请输入密钥")
+        return self.key.get()
+
+    def apply_noise(self):
+        def operation():
+            ratio, amplitude, seed = (value.get() for value in self.noise_values)
+            result = self.controller.apply_noise(ratio=float(ratio) / 100, amplitude=int(amplitude),
+                                                 seed=int(seed), key=self._selected_key())
+            return result
+        self._run(operation, "")
+
+    def restore(self):
+        self._run(self.controller.restore_clean, "已恢复未加噪载体，可重新加噪或保存。")
 
     def save(self):
+        source = self.controller.state.source_path
+        suffix = "-noisy" if self.controller.clean_state else "-stego"
         path = filedialog.asksaveasfilename(parent=self.winfo_toplevel(), defaultextension=".bmp",
+                                          initialfile=f"{source.stem if source else 'image'}{suffix}.bmp",
                                           filetypes=[("BMP 图片", "*.bmp")], confirmoverwrite=True)
         if path:
-            self._run(lambda: self.controller.save_stego(path), "载体已保存")
+            self._run(lambda: self.controller.save_stego(path), f"已保存 · {Path(path).name}")
 
     def extract(self):
         path = filedialog.askopenfilename(parent=self.winfo_toplevel(), filetypes=[("BMP 载体", "*.bmp")])
         if path and self._confirm_discard():
-            self._run(lambda: self.controller.extract_from(path), "已从磁盘载体提取并通过 CRC32 校验")
+            self._run(lambda: self.controller.extract_from(path, key=self._selected_key()),
+                      f"提取成功，已通过校验 · {Path(path).name}")
 
     def close(self):
         if self._confirm_discard():
